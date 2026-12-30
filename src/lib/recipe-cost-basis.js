@@ -3,6 +3,7 @@
 const DENSITY_SOURCE = 'https://www.fao.org/docrep/017/ap815e/ap815e.pdf';
 const DENSITIES = {
   'Soy sauce': { density: 1.12, page: 19, food: 'Sauce, soy' },
+  'Soy sauce (contains wheat)': { density: 1.217, page: 19, food: 'Sauce, soy' },
   'Oil, corn': { density: 0.922, page: 12, food: 'Oil, vegetable, corn' },
   'Milk, cow': { density: 1.03, page: 11, food: 'Milk, liquid' },
 };
@@ -17,6 +18,16 @@ function densityPurchaseAmount(name, grams, record) {
     sourceUrl: DENSITY_SOURCE,
     note: `FAO/INFOODS ${entry.food}: ${entry.density} g/ml (printed page ${entry.page}). ${grams} g / ${entry.density} = ${(Number(grams) / entry.density).toFixed(2)} ml. Generic density estimate; actual brand density can differ.`,
   };
+}
+
+// No published density was found for these water-based liquids. Weighed recipe
+// amounts are budgeted at 1 g = 1 ml and stay labelled as an assumption.
+const WATER_LIKE_LIQUIDS = new Set(['Coconut milk', 'Vinegar, coconut']);
+
+function assumedLiquidAmount(name, quantity, record) {
+  if (!WATER_LIKE_LIQUIDS.has(name) || record.unit !== 'l' || quantity?.unit !== 'kg') return null;
+  return { amount: quantity.amount, unit: 'l', estimated: true,
+    note: 'Budgeting assumption: 1 g of this liquid is priced as 1 ml.' };
 }
 
 function validCostBasis(basis) {
@@ -42,4 +53,4 @@ function measuredPurchaseAmount(ingredient, record, bases = {}) {
     note: `Recorded purchase quantity: ${basis.amount} ${basis.unit} for this ingredient's ${basis.grams} g nutrition portion. Recorded ${basis.measuredAt}. ${basis.evidence}` };
 }
 
-export { DENSITIES, DENSITY_SOURCE, densityPurchaseAmount, measuredPurchaseAmount, validCostBasis };
+export { assumedLiquidAmount, DENSITIES, DENSITY_SOURCE, densityPurchaseAmount, measuredPurchaseAmount, validCostBasis };

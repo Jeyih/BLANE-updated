@@ -7,7 +7,8 @@ import MedicalConditionLabel from '../components/MedicalConditionLabel';
 import { MEDICAL_CONDITION_GUIDANCE } from '../lib/medical-condition-copy.js';
 import HealthGoalPicker from '../components/HealthGoalPicker';
 import { selectedHealthGoals, healthGoalError, healthGoalFields, saveHealthProfile } from '../lib/health-goals.js';
-import { computeDailyTargets, validateMeasurements } from '../../supabase/functions/_shared/nutrition.js';
+import { computeDailyTargets } from '../../supabase/functions/_shared/nutrition.js';
+import { nameError, measurementInputError, NAME_MAX, AGE_MIN, AGE_MAX, HEIGHT_MIN, HEIGHT_MAX, WEIGHT_MIN, WEIGHT_MAX } from '../lib/input-limits.js';
 import React from 'react';
 import { isProfileComplete } from '../lib/profile-readiness';
 import PasswordInput from '../components/PasswordInput';
@@ -323,24 +324,8 @@ function Profile() {
     const age = Number(basicForm.age);
     const height = Number(basicForm.height_cm);
     const weight = Number(basicForm.weight_kg);
-    if (!name) {
-      showToast('Please enter your name.', true);
-      return;
-    }
-    if (!age || age < 1) {
-      showToast('Please enter a valid age.', true);
-      return;
-    }
-    if (!height) {
-      showToast('Please enter your height.', true);
-      return;
-    }
-    if (!weight) {
-      showToast('Please enter your weight.', true);
-      return;
-    }
-    const measurementError = validateMeasurements({ age, height_cm: height, weight_kg: weight });
-    if (measurementError) { showToast(measurementError, true); return; }
+    const inputError = nameError(name) || measurementInputError(basicForm);
+    if (inputError) { showToast(inputError, true); return; }
     setBasicSaving(true);
     const { error } = await supabase
       .from('profiles')
@@ -753,6 +738,7 @@ function Profile() {
                         className: 'pf-input',
                         type: 'text',
                         id: 'pf-edit-name',
+                        maxLength: NAME_MAX,
                         value: basicForm.full_name,
                         onChange: (e) => updateBasicForm('full_name', e.target.value),
                         placeholder: 'e.g. Juan dela Cruz',
@@ -773,8 +759,8 @@ function Profile() {
                         value: basicForm.age,
                         onChange: (e) => updateBasicForm('age', e.target.value),
                         placeholder: 'e.g. 24',
-                        min: '1',
-                        max: '120',
+                        min: AGE_MIN,
+                        max: AGE_MAX,
                       }),
                     ),
                     React.createElement(
@@ -813,8 +799,8 @@ function Profile() {
                         value: basicForm.height_cm,
                         onChange: (e) => updateBasicForm('height_cm', e.target.value),
                         placeholder: 'e.g. 168',
-                        min: '50',
-                        max: '250',
+                        min: HEIGHT_MIN,
+                        max: HEIGHT_MAX,
                       }),
                     ),
                     React.createElement(
@@ -832,8 +818,8 @@ function Profile() {
                         value: basicForm.weight_kg,
                         onChange: (e) => updateBasicForm('weight_kg', e.target.value),
                         placeholder: 'e.g. 65',
-                        min: '10',
-                        max: '500',
+                        min: WEIGHT_MIN,
+                        max: WEIGHT_MAX,
                         step: '0.1',
                       }),
                     ),

@@ -11,6 +11,7 @@ function createHandler({ loadReferenceData, saveDa, saveRetail,
   access = createPriceFeedAccess, loadDa = fetchDaPrices, loadRetail = fetchRetailPrices,
 } = {}) {
   let feed;
+  let reviewedPrices = [];
   let persistence = 'database';
   async function getFeed() {
     if (!feed) {
@@ -41,6 +42,7 @@ function createHandler({ loadReferenceData, saveDa, saveRetail,
           await replacePriceReferenceData(client, ['retail_price'], entries);
         } : undefined;
       }
+      reviewedPrices = referenceData.reviewedPrices || [];
       feed = createPriceFeed({
         daSnapshot: referenceData.daSnapshot,
         retailSnapshot: referenceData.retailSnapshot,
@@ -64,7 +66,7 @@ function createHandler({ loadReferenceData, saveDa, saveRetail,
           'Cache-Control': 'no-store',
           'Netlify-CDN-Cache-Control': 'no-store',
         },
-        body: JSON.stringify({ ...data, persistence: data.persistenceFailed ? 'memory' : persistence,
+        body: JSON.stringify({ ...data, records: [...data.records, ...reviewedPrices], persistence: data.persistenceFailed ? 'memory' : persistence,
           warning: [data.warning, persistence === 'memory'
             ? 'Source checks are available, but new quotes are not saved to the database. Database persistence needs server configuration.'
             : ''].filter(Boolean).join(' '),

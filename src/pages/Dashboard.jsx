@@ -1,9 +1,9 @@
-import { singleDishRecipeRows, singleDishIngredientRows } from '../lib/single-dish-catalogue.js';
+import { singleDishRecipeRows, singleDishIngredientRows, singleDishStepRows } from '../lib/single-dish-catalogue.js';
 import { weekStartKey, slotOptimizationKey } from '../lib/meal-calendar.js';
 import { WEEK_PLANS_KEY, readWeekPlan, writeWeekPlan, readSlotOptimizations } from '../lib/week-plans.js';
-import { generateMealPlan, emptyMealPlan } from '../lib/plan-generation.js';
+import { generateMealPlan, emptyMealPlan, isUnfilledPlan } from '../lib/plan-generation.js';
 import { appliedMeal } from '../lib/portions.js';
-import { loadConstraintDefinitions } from '../lib/constraints';
+import { loadConstraintDefinitions, checkRecipeViolations, getActiveConstraints } from '../lib/constraints';
 import { localMealStorage as localStorage, sessionMealStorage as sessionStorage } from '../lib/account-storage.js';
 import React from 'react';
 import { useEffect, useMemo, useState } from 'react';
@@ -154,6 +154,7 @@ function MealPlanWidget({ profile }) {
     [savedRecipes, records, referenceData],
   );
   const [daySlots, setDaySlots] = useState({});
+  const [definitions, setDefinitions] = useState({});
   const [loading, setLoading] = useState(true);
   const [activeSlotId, setActiveSlotId] = useState(null);
   useEffect(() => {
@@ -165,7 +166,14 @@ function MealPlanWidget({ profile }) {
         .from('recipe_ingredients')
         .select('*')
         .order('sort_order');
+      const { data: stepData, error: stepError } = await supabase.from('recipe_steps').select('*').order('step_order');
+      const loadedDefinitions = await loadConstraintDefinitions();
       if (cancelled) return;
+      setDefinitions(loadedDefinitions || {});
+      const stepsByRecipe = {};
+      singleDishStepRows(stepData || []).forEach((step) => {
+        (stepsByRecipe[step.recipe_id] ||= []).push({ title: step.title, desc: step.description });
+      });
       const ingByRecipe = {};
       singleDishIngredientRows(ingData).forEach((ing) => {
         if (!ingByRecipe[ing.recipe_id]) ingByRecipe[ing.recipe_id] = [];
@@ -191,22 +199,24 @@ function MealPlanWidget({ profile }) {
         protein: r.protein_g || 0,
         carbs: r.carbs_g || 0,
         fats: r.fats_g || 0,
-        ingredients: ingByRecipe[r.id] || [],
+        diet: r.diet_tags || [],
+        // Without steps a recipe cannot be fully checked, so treat it as incomplete.
+        ingredients: stepError ? [] : ingByRecipe[r.id] || [],
+        steps: stepsByRecipe[r.id] || [],
       }));
       setRecipes(formattedRecipes);
       const saved = readWeekPlan(localStorage, currentWeek);
-      if (saved && Object.keys(saved).length) {
+      const unfilled = isUnfilledPlan(saved);
+      if (saved && Object.keys(saved).length && !unfilled) {
         setDaySlots(saved);
         setLoading(false);
         return;
       }
       if (formattedRecipes.length > 0) {
-        const definitions = await loadConstraintDefinitions();
-        if (cancelled) return;
         const defaultPlan = isProfileComplete(profile)
-          ? generateMealPlan(formattedRecipes, profile, definitions || {}, { ready: Boolean(definitions) })
-          : emptyMealPlan();
-        const initialized = Object.keys(defaultPlan).length ? defaultPlan : emptyMealPlan();
+          ? generateMealPlan(formattedRecipes, profile, loadedDefinitions || {}, { ready: Boolean(loadedDefinitions), slotsByDay: unfilled ? saved : null })
+          : {};
+        const initialized = Object.keys(defaultPlan).length ? defaultPlan : unfilled ? saved : emptyMealPlan();
         setDaySlots(writeWeekPlan(localStorage, currentWeek, initialized));
       }
       setLoading(false);
@@ -214,8 +224,14 @@ function MealPlanWidget({ profile }) {
     if (profile) loadData();
     return () => { cancelled = true; };
   }, [profile, currentWeek]);
+  // Saved meals that now conflict stay in the plan but are hidden until replaced.
+  const hiddenMealIds = useMemo(() => {
+    const active = getActiveConstraints(profile, definitions);
+    return new Set(recipes.filter((r) => checkRecipeViolations(r, active, true, definitions).length).map((r) => String(r.id)));
+  }, [recipes, profile, definitions]);
+  const isHiddenMeal = (id) => hiddenMealIds.has(String(id));
   function getMeal(id, slot) {
-    if (!id) return null;
+    if (!id || isHiddenMeal(id)) return null;
     const optimizations = readSlotOptimizations(sessionStorage, currentWeek, daySlots);
     return appliedMeal(recipes.find((r) => r.id === id || String(r.id) === String(id)) || null, optimizations[slotOptimizationKey(currentWeek, philippineClock(now).dayIndex, slot)]);
   }
@@ -254,6 +270,7 @@ function MealPlanWidget({ profile }) {
   const activeChoice = choices.find(choice => choice.id === activeSlotId) || choices[autoIndex] || choices[0];
   const activeMealType = activeChoice?.slot.type || 'meal';
   const currentItem = activeChoice ? { slot: activeChoice.slot, meal: getMeal(activeChoice.slot.mealId, activeChoice.slot) } : null;
+  const currentHidden = Boolean(activeChoice && isHiddenMeal(activeChoice.slot.mealId));
   const mealTimeGuide = activeChoice
     ? activeMealType + ': ' + (slotMinutes(activeChoice.slot.time) !== null ? activeChoice.slot.time : 'Time not set') + ' · Philippine time'
     : 'No remaining meal slots. Open Meal Plan to review your full day.';
@@ -443,12 +460,12 @@ function MealPlanWidget({ profile }) {
                 React.createElement(
                   'div',
                   { className: 'meal-empty-title' },
-                  activeChoice ? 'No recipe assigned to this ' + activeMealType.toLowerCase() + ' slot' : 'No remaining meals today',
+                  currentHidden ? 'This saved meal is hidden' : activeChoice ? 'No recipe assigned to this ' + activeMealType.toLowerCase() + ' slot' : 'No remaining meals today',
                 ),
                 React.createElement(
                   'div',
                   { className: 'meal-empty-description' },
-                  activeChoice ? 'Open Meal Plan to choose a recipe for this slot.' : 'Open Meal Plan to review your full day or add another meal.',
+                  currentHidden ? 'It conflicts with your profile or cannot be fully checked. Open Meal Plan to choose another recipe.' : activeChoice ? 'Open Meal Plan to choose a recipe for this slot.' : 'Open Meal Plan to review your full day or add another meal.',
                 ),
                 React.createElement(
                   Link,

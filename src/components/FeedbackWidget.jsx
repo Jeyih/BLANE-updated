@@ -1,5 +1,5 @@
 import { computeDailyTargets } from '../../supabase/functions/_shared/nutrition.js';
-import { parseHealthLog } from '../lib/health-log-inputs.js';
+import { parseHealthLog, WATER_CUP_ML, WATER_CUPS_MAX } from '../lib/health-log-inputs.js';
 import React from 'react';
 import { useEffect, useRef, useState } from 'react';
 import { supabase } from '../lib/supabase';
@@ -47,7 +47,7 @@ function FeedbackWidget({ profile, onProfileUpdate, onLogsChange }) {
       if (todayLog2) {
         setWeight(todayLog2.weight_kg ?? '');
         setSleep(todayLog2.sleep_hours ?? '');
-        setWaterCups(todayLog2.water_ml == null ? '' : todayLog2.water_ml / 300);
+        setWaterCups(todayLog2.water_ml == null ? '' : Math.round((todayLog2.water_ml / WATER_CUP_ML) * 100) / 100);
         setCalories(todayLog2.calories_burned ?? '');
       }
       setAlerts(detectDrift(data, profile));
@@ -204,8 +204,8 @@ function FeedbackWidget({ profile, onProfileUpdate, onLogsChange }) {
             type: 'number',
             placeholder: '--',
             min: '0',
-            max: '20',
-            step: '1',
+            max: WATER_CUPS_MAX,
+            step: 'any',
             value: waterCups,
             id: 'health-water',
             onChange: (e) => setWaterCups(e.target.value),
@@ -218,7 +218,7 @@ function FeedbackWidget({ profile, onProfileUpdate, onLogsChange }) {
             className: 'fb-metric-prev',
             style: { fontSize: '11px', color: '#4d6e5a', marginTop: '5px' },
           },
-          '1 cup = 300 ml',
+          `1 cup = ${WATER_CUP_ML} ml`,
         ),
       ),
       React.createElement(

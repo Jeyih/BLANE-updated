@@ -1,6 +1,7 @@
 import { singleDishRecipeRows, singleDishIngredientRows, singleDishStepRows } from '../lib/single-dish-catalogue.js';
 import { localMealStorage as localStorage, sessionMealStorage as sessionStorage } from '../lib/account-storage.js';
 import React from 'react';
+import ClinicalReviewNotice from '../components/ClinicalReviewNotice';
 import { useEffect, useMemo, useState } from 'react';
 import { useSearchParams } from 'react-router-dom';
 import { useAuth } from '../context/AuthContext';
@@ -188,7 +189,7 @@ function Recipes() {
     setLoading(false);
   }
   const activeConstraints = getActiveConstraints(profile, constraintDefinitions);
-  const filtered = useMemo(
+  const matching = useMemo(
     () =>
       recipes.filter((r) => {
         const matchType =
@@ -207,6 +208,15 @@ function Recipes() {
       }),
     [recipes, typeFilter, dietFilter, search],
   );
+  // Conflicting recipes are hidden from the list; an opened link still explains its conflict.
+  const constraintKey = activeConstraints.join('|');
+  const filtered = useMemo(
+    () => matching.filter((r) => !checkRecipeViolations(r, activeConstraints, true, constraintDefinitions).length),
+    [matching, constraintKey, constraintDefinitions],
+  );
+  const hiddenCount = matching.length - filtered.length;
+  const unverifiedEntries = activeConstraints.filter((key) => key.startsWith('unmatched:')).map((key) => key.slice('unmatched:'.length));
+  const checksReady = !loading && constraintsReady && !constraintError && !ingredientError;
   const displayedRecipes = useMemo(
     () => getDailyRecipeOrder(filtered, todayKey).slice(0, DAILY_RECIPE_LIMIT),
     [filtered, todayKey],
@@ -273,9 +283,10 @@ function Recipes() {
           'div',
           { 'data-recipes-tour': 'constraints' },
           React.createElement(ConstraintActiveBar, { activeConstraints }),
+          checksReady && React.createElement(ClinicalReviewNotice, { active: activeConstraints }),
         ),
         React.createElement(PriceEstimateNotice, null),
-        React.createElement(PublishedRecipeReferences, null),
+        checksReady && React.createElement(PublishedRecipeReferences, { active: activeConstraints, definitions: constraintDefinitions }),
         actionMessage &&
           React.createElement(
             'p',
@@ -337,6 +348,13 @@ function Recipes() {
         React.createElement(
           'div',
           { className: 'rp-grid', 'data-recipes-tour': 'results' },
+          checksReady && hiddenCount > 0 &&
+            React.createElement(
+              'p',
+              { className: 'rp-hidden-note', role: 'status' },
+              unverifiedEntries.length ? `All recipes are hidden because BLANE has no rule to check: ${unverifiedEntries.join(', ')}. ` : `${hiddenCount} ${hiddenCount === 1 ? 'recipe is' : 'recipes are'} hidden because ${hiddenCount === 1 ? 'it conflicts' : 'they conflict'} with your profile or cannot be fully checked. `,
+              React.createElement('a', { href: '/profile' }, 'Review your profile'),
+            ),
           loading || !constraintsReady
             ? React.createElement(
                 'div',
@@ -353,9 +371,9 @@ function Recipes() {
                     React.createElement(
                       'p',
                       { className: 'rp-empty-text' },
-                      'No recipes match your search or filters.',
+                      hiddenCount > 0 ? 'No recipes here pass your saved dietary checks.' : 'No recipes match your search or filters.',
                       React.createElement('br', null),
-                      'Try adjusting the filters above.',
+                      hiddenCount > 0 ? 'Try another filter or review your profile.' : 'Try adjusting the filters above.',
                     ),
                   )
                 : displayedRecipes.map((recipe) =>

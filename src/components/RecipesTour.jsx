@@ -11,7 +11,7 @@ const TOUR_STEPS = [
     target: '[data-recipes-tour="constraints"]',
     title: 'Check your dietary constraints',
     description:
-      'Your active allergies, medical needs, and dietary preferences are shown here. Recipe cards flag ingredients that may conflict with those constraints.',
+      'Your active allergies, medical needs, and dietary preferences are shown here. Recipes that conflict with them are hidden from the list.',
   },
   {
     target: '[data-recipes-tour="search"]',
@@ -31,7 +31,7 @@ const TOUR_STEPS = [
     target: '[data-recipes-tour="results"]',
     title: 'Compare recipe cards',
     description:
-      'Cards show cooking time, servings, nutrition, estimated cost, and constraint warnings. After the tour, select a card to review full details, cooking steps, and add it to your Meal Plan.',
+      'Cards show cooking time, servings, nutrition, and estimated cost. After the tour, select a card to review full details, cooking steps, and add it to your Meal Plan.',
   },
 ];
 function RecipesTour({ isOpen, onClose }) {

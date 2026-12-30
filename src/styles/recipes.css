@@ -936,3 +936,14 @@
     max-width: 80%;
   }
 }
+
+.rp-hidden-note {
+  grid-column: 1 / -1;
+  margin: 0;
+  font-size: 13px;
+  color: var(--color-text-3);
+}
+
+.rp-hidden-note a {
+  color: var(--color-primary);
+}

@@ -1,6 +1,8 @@
 const PRICE_REFERENCE_CATEGORIES = [
   'da_price',
   'retail_price',
+  // Hand-reviewed quotes. Automatic refreshes never replace this catalogue.
+  'reviewed_price',
   'da_report',
   'da_catalog',
   'metro_source',
@@ -30,6 +32,7 @@ function groupPriceReferenceRows(rows) {
       report: values('da_report')[0] || null,
     },
     retailSnapshot: { records: values('retail_price') },
+    reviewedPrices: values('reviewed_price'),
     daCatalog: values('da_catalog'),
     metroSources: values('metro_source'),
     shopifySources: values('shopify_source'),

@@ -1,5 +1,7 @@
 import React from 'react';
 import PasswordInput from './PasswordInput';
+import PrivacyConsent from './PrivacyConsent';
+import { nameError, emailError, NAME_MAX, EMAIL_MAX } from '../lib/input-limits.js';
 import { useEffect, useRef, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { useAuth } from '../context/AuthContext';
@@ -19,6 +21,7 @@ function AuthModal({ open, tab, onClose, onSwitchTab }) {
   const [regEmail, setRegEmail] = useState('');
   const [regPassword, setRegPassword] = useState('');
   const [regConfirm, setRegConfirm] = useState('');
+  const [regConsent, setRegConsent] = useState(false);
   const [regError, setRegError] = useState('');
   const [regLoading, setRegLoading] = useState(false);
   const [regSuccess, setRegSuccess] = useState(false);
@@ -85,6 +88,11 @@ function AuthModal({ open, tab, onClose, onSwitchTab }) {
       setRegError('Please fill in all fields.');
       return;
     }
+    const inputError = nameError(regName) || emailError(regEmail);
+    if (inputError) {
+      setRegError(inputError);
+      return;
+    }
     if (regPassword !== regConfirm) {
       setRegError('Passwords do not match.');
       return;
@@ -93,9 +101,13 @@ function AuthModal({ open, tab, onClose, onSwitchTab }) {
       setRegError('Password must be at least 6 characters.');
       return;
     }
+    if (!regConsent) {
+      setRegError('Please read the Privacy Notice and tick the box to continue.');
+      return;
+    }
     setRegLoading(true);
     try {
-      const data = await register(regName, regEmail, regPassword);
+      const data = await register(regName.trim(), regEmail.trim(), regPassword);
       if (data.user) {
         try {
           localStorage.setItem(`blane_dashboard_tour_new_user_${data.user.id}`, 'true');
@@ -330,7 +342,7 @@ function AuthModal({ open, tab, onClose, onSwitchTab }) {
           regError &&
             React.createElement(
               'p',
-              { className: 'form-error', style: { display: 'block' } },
+              { className: 'form-error', role: 'alert', style: { display: 'block' } },
               regError,
             ),
           React.createElement(
@@ -347,6 +359,7 @@ function AuthModal({ open, tab, onClose, onSwitchTab }) {
               id: 'reg-name',
               placeholder: 'Juan dela Cruz',
               autoComplete: 'name',
+              maxLength: NAME_MAX,
               value: regName,
               onChange: (e) => setRegName(e.target.value),
             }),
@@ -363,6 +376,7 @@ function AuthModal({ open, tab, onClose, onSwitchTab }) {
               className: 'form-input',
               type: 'email',
               id: 'reg-email',
+              maxLength: EMAIL_MAX,
               placeholder: 'you@example.com',
               autoComplete: 'email',
               value: regEmail,
@@ -403,6 +417,7 @@ function AuthModal({ open, tab, onClose, onSwitchTab }) {
               onChange: (e) => setRegConfirm(e.target.value),
             }),
           ),
+          React.createElement(PrivacyConsent, { checked: regConsent, onChange: setRegConsent, disabled: regLoading }),
           React.createElement(
             'button',
             {

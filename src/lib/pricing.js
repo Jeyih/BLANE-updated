@@ -1,5 +1,5 @@
 import { documentedPurchaseAmount } from './philippine-portions.js';
-import { densityPurchaseAmount, measuredPurchaseAmount } from './recipe-cost-basis.js';
+import { assumedLiquidAmount, densityPurchaseAmount, measuredPurchaseAmount } from './recipe-cost-basis.js';
 import { rawPurchaseReferences } from './raw-purchase-prices.js';
 function ingredientKey(name, aliases = {}) {
   const key = String(name || '')
@@ -28,6 +28,11 @@ function formatQuotePrice(quote) {
   return [...new Set(quote.records.map(formatSourcePrice))].join('; ');
 }
 const RETAIL_HOSTS = new Set([
+  'www.daily.com.ph',
+  'daily.com.ph',
+  'pickaroo.com',
+  'www.citimartdelivery.com.ph',
+  'preskocart.com',
   'beasbibingka.com',
   'www.albertosfreshmarket.com',
   'bagsakanbyedds.com',
@@ -146,6 +151,7 @@ function parseRecipeQuantity(value) {
   const approximate = /^(?:~|≈|about\b|approximately\b)|\bscant\b/i.test(original);
   const text = original
     .toLowerCase()
+    .replace(/\s+before cooking$/, '')
     .replace(/^(?:~|≈|about\b|approximately\b)\s*/, '')
     .replace(/^scant\s+/, '')
     .replace(/tablespoons?/g, 'tbsp')
@@ -380,7 +386,10 @@ function priceIngredient(ingredient, prices, referenceData = {}) {
   const quantity = parseRecipeQuantity(ingredient.quantity || ingredient.qty);
   const grams = Number(ingredient.grams);
   const weight = Number.isFinite(grams) && grams > 0 ? { amount: grams / 1e3, unit: 'kg' } : null;
-  const name = ingredient.name || ingredient.ingredient_name || ingredient.food_name;
+  const listedName = ingredient.name || ingredient.ingredient_name || ingredient.food_name;
+  // Dry bihon weighed before cooking has its own quote; cooked servings keep the general reference.
+  const name = listedName === 'Noodles, rice' && /before cooking$/i.test(String(ingredient.quantity || ingredient.qty || '').trim())
+    ? 'Rice noodles (bihon), dried' : listedName;
   const references = matchingReferences(name, prices, referenceData);
   const matches = references.flatMap((p) => {
     const measured = measuredPurchaseAmount(ingredient, p, referenceData.recipeCostBases);
@@ -434,15 +443,15 @@ function priceIngredient(ingredient, prices, referenceData = {}) {
         ? weight || (quantity?.unit === 'kg' ? quantity : null)
         : quantity?.unit === p.unit
           ? quantity
-          : null;
+          : assumedLiquidAmount(name, quantity, p);
     return amount
       ? [
           {
             record:
-              amount === quantity && quantity.estimated
-                ? { ...p, notes: [p.notes, quantity.note].filter(Boolean).join(' ') }
+              amount.estimated
+                ? { ...p, notes: [p.notes, amount.note].filter(Boolean).join(' ') }
                 : p,
-            quantityEstimated: amount === quantity && quantity.estimated,
+            quantityEstimated: Boolean(amount.estimated),
             cost: Number(p.price) * amount.amount,
           },
         ]

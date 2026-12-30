@@ -5,7 +5,7 @@ import MedicalConditionLabel from '../components/MedicalConditionLabel';
 import { MEDICAL_CONDITION_GUIDANCE } from '../lib/medical-condition-copy.js';
 import HealthGoalPicker from '../components/HealthGoalPicker';
 import { healthGoalError, healthGoalFields, saveHealthProfile } from '../lib/health-goals.js';
-import { validateMeasurements } from '../../supabase/functions/_shared/nutrition.js';
+import { nameError, measurementInputError, entryError, NAME_MAX, ENTRY_MAX, AGE_MIN, AGE_MAX, HEIGHT_MIN, HEIGHT_MAX, WEIGHT_MIN, WEIGHT_MAX } from '../lib/input-limits.js';
 import React from 'react';
 import { useEffect, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
@@ -146,19 +146,17 @@ function Onboarding() {
   function validateStep(step) {
     setError('');
     if (step === 1) {
-      const measurementError = validateMeasurements({ age: form.age, height_cm: form.height, weight_kg: form.weight });
-      if (measurementError) return fail(measurementError);
-      if (!form.fullName.trim()) return fail('Please enter your full name.');
-      if (!form.age) return fail('Please enter your age.');
+      const inputError = nameError(form.fullName) || measurementInputError({ age: form.age, height_cm: form.height, weight_kg: form.weight });
+      if (inputError) return fail(inputError);
       if (!isSexChoice(form.sex)) return fail('Choose Male, Female or Prefer not to say.');
-      if (!form.height) return fail('Please enter your height.');
-      if (!form.weight) return fail('Please enter your weight.');
       if (!form.activity) return fail('Please select your activity level.');
     }
     if (step === 2) {
       const goalError = healthGoalError(form);
       if (goalError) return fail(goalError);
     }
+    const otherField = { 3: 'dietaryOther', 4: 'medicalOther', 5: 'allergiesOther' }[step];
+    if (otherField && entryError(form[otherField])) return fail(entryError(form[otherField]));
     return true;
   }
   function fail(msg) {
@@ -310,6 +308,7 @@ function Onboarding() {
               className: 'form-input',
               type: 'text',
               placeholder: 'e.g. Juan dela Cruz',
+              maxLength: NAME_MAX,
               value: form.fullName,
               onChange: (e) => updateField('fullName', e.target.value),
             }),
@@ -325,8 +324,8 @@ function Onboarding() {
                 className: 'form-input',
                 type: 'number',
                 placeholder: 'e.g. 24',
-                min: '1',
-                max: '120',
+                min: AGE_MIN,
+                max: AGE_MAX,
                 value: form.age,
                 onChange: (e) => updateField('age', e.target.value),
               }),
@@ -359,8 +358,8 @@ function Onboarding() {
                 className: 'form-input',
                 type: 'number',
                 placeholder: 'e.g. 168',
-                min: '50',
-                max: '250',
+                min: HEIGHT_MIN,
+                max: HEIGHT_MAX,
                 value: form.height,
                 onChange: (e) => updateField('height', e.target.value),
               }),
@@ -373,8 +372,8 @@ function Onboarding() {
                 className: 'form-input',
                 type: 'number',
                 placeholder: 'e.g. 65',
-                min: '10',
-                max: '500',
+                min: WEIGHT_MIN,
+                max: WEIGHT_MAX,
                 step: '0.1',
                 value: form.weight,
                 onChange: (e) => updateField('weight', e.target.value),
@@ -466,6 +465,7 @@ function Onboarding() {
               className: 'form-input',
               type: 'text',
               placeholder: 'e.g. No pork, No MSG...',
+              maxLength: ENTRY_MAX,
               value: form.dietaryOther,
               onChange: (e) => updateField('dietaryOther', e.target.value),
             }),
@@ -509,6 +509,7 @@ function Onboarding() {
               className: 'form-input',
               type: 'text',
               placeholder: 'Enter another diagnosed condition',
+              maxLength: ENTRY_MAX,
               value: form.medicalOther,
               onChange: (e) => updateField('medicalOther', e.target.value),
             }),
@@ -550,6 +551,7 @@ function Onboarding() {
               className: 'form-input',
               type: 'text',
               placeholder: 'Enter another food allergy',
+              maxLength: ENTRY_MAX,
               value: form.allergiesOther,
               onChange: (e) => updateField('allergiesOther', e.target.value),
             }),

@@ -1,6 +1,6 @@
 .dash-navbar {
   position: fixed;
-  top: 0;
+  top: var(--offline-notice-height, 0px);
   left: 0;
   right: 0;
   z-index: 100;
@@ -303,7 +303,7 @@
 .dash-mobile-nav {
   display: none;
   position: fixed;
-  top: 64px;
+  top: calc(64px + var(--offline-notice-height, 0px));
   left: 0;
   right: 0;
   background: rgba(6, 13, 10, 0.98);

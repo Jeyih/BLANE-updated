@@ -1,0 +1,38 @@
+-- Six plain snacks that fill the empty snack slots. Unreviewed drafts, FNRI ingredient-input estimates.
+-- Also adds banana (saba) and mango to the stored IBS rule and sweet potato to the low-fiber rule.
+-- Safe to run again: existing recipes with the same ID or name are left unchanged.
+BEGIN;
+UPDATE public.constraint_definitions AS c SET blocked = c.blocked || ARRAY(
+  SELECT x FROM unnest(CASE c.key WHEN 'ibs_low_fodmap_sensitivity' THEN ARRAY['saba','banana chips','mango'] ELSE ARRAY['sweet potato'] END) AS x WHERE NOT x = ANY(c.blocked))
+WHERE c.key IN ('ibs_low_fodmap_sensitivity','low_fiber_low_residue_diet');
+DO $seed$
+DECLARE r jsonb; missing integer; protected_rules integer;
+BEGIN
+  SELECT count(*) INTO protected_rules FROM public.constraint_definitions
+    WHERE (key = 'ibs_low_fodmap_sensitivity' AND blocked @> ARRAY['saba','mango']) OR (key = 'low_fiber_low_residue_diet' AND blocked @> ARRAY['sweet potato']);
+  IF protected_rules <> 2 THEN RAISE EXCEPTION 'IBS and low-fiber rules were not updated'; END IF;
+  FOR r IN SELECT value FROM jsonb_array_elements($recipes$[{"id":"rcp-snack-nilagang-saba","name":"Nilagang Saging na Saba","type":"Snack","cookTime":20,"dietTags":["vegan","vegetarian","dairy_free","clinical_review_required"],"ingredients":[{"fct_id":"0578","name":"Banana, saba","grams":110,"quantity":"110 g before cooking"}],"steps":[{"title":"Boil the bananas","desc":"Wash the unpeeled bananas. Cover with water and boil until tender, 10 to 15 minutes."},{"title":"Serve","desc":"Drain, cool slightly, peel and serve plain."},{"title":"Ingredient and allergy review","desc":"Draft recipe, not kitchen-tested and awaiting nutritionist review. It is not certified allergen-free or medically approved. Check product labels and avoid cross-contact during preparation."}]},{"id":"rcp-snack-nilagang-kamote","name":"Nilagang Kamote","type":"Snack","cookTime":30,"dietTags":["vegan","vegetarian","dairy_free","clinical_review_required"],"ingredients":[{"fct_id":"0184","name":"Sweet potato, yellow","grams":120,"quantity":"120 g before cooking"}],"steps":[{"title":"Boil the kamote","desc":"Scrub well. Cover with water and boil until a fork goes in easily, 20 to 25 minutes."},{"title":"Serve","desc":"Drain, cool slightly, peel and serve plain."},{"title":"Ingredient and allergy review","desc":"Draft recipe, not kitchen-tested and awaiting nutritionist review. It is not certified allergen-free or medically approved. Check product labels and avoid cross-contact during preparation."}]},{"id":"rcp-snack-hinog-na-papaya","name":"Hinog na Papaya","type":"Snack","cookTime":5,"dietTags":["vegan","vegetarian","dairy_free","clinical_review_required"],"ingredients":[{"fct_id":"0631","name":"Papaya fruit, ripe","grams":200,"quantity":"200 g peeled, ready to eat"}],"steps":[{"title":"Prepare the papaya","desc":"Wash the fruit. Peel it, clean out the center and slice."},{"title":"Serve","desc":"Serve fresh or chilled."},{"title":"Ingredient and allergy review","desc":"Draft recipe, not kitchen-tested and awaiting nutritionist review. It is not certified allergen-free or medically approved. Check product labels and avoid cross-contact during preparation."}]},{"id":"rcp-snack-nilagang-patatas","name":"Nilagang Patatas","type":"Snack","cookTime":25,"dietTags":["vegan","vegetarian","dairy_free","clinical_review_required"],"ingredients":[{"fct_id":"0178","name":"Potato","grams":160,"quantity":"160 g before cooking"}],"steps":[{"title":"Boil the potatoes","desc":"Wash and peel the potatoes, then cut into chunks. Cover with water and boil until tender, about 15 minutes."},{"title":"Serve","desc":"Drain and serve warm and plain."},{"title":"Ingredient and allergy review","desc":"Draft recipe, not kitchen-tested and awaiting nutritionist review. It is not certified allergen-free or medically approved. Check product labels and avoid cross-contact during preparation."}]},{"id":"rcp-snack-nilagang-kalabasa","name":"Nilagang Kalabasa","type":"Snack","cookTime":20,"dietTags":["vegan","vegetarian","dairy_free","clinical_review_required"],"ingredients":[{"fct_id":"0491","name":"Squash fruit","grams":170,"quantity":"170 g before cooking"}],"steps":[{"title":"Cook the squash","desc":"Peel the squash, clean out the center and cut into cubes. Boil or steam until tender, about 12 minutes."},{"title":"Serve","desc":"Drain and serve warm."},{"title":"Ingredient and allergy review","desc":"Draft recipe, not kitchen-tested and awaiting nutritionist review. It is not certified allergen-free or medically approved. Check product labels and avoid cross-contact during preparation."}]},{"id":"rcp-snack-tokwa-sa-luya","name":"Pinasingawang Tokwa sa Luya","type":"Snack","cookTime":15,"dietTags":["vegan","vegetarian","dairy_free","clinical_review_required"],"ingredients":[{"fct_id":"0272","name":"Tofu","grams":120,"quantity":"120 g before cooking"},{"fct_id":"1503","name":"Ginger","grams":4,"quantity":"4 g before cooking"}],"steps":[{"title":"Steam the tofu","desc":"Slice the tofu, top with thin strips of ginger and steam for 10 minutes."},{"title":"Serve","desc":"Serve warm and plain."},{"title":"Ingredient and allergy review","desc":"Draft recipe, not kitchen-tested and awaiting nutritionist review. It is not certified allergen-free or medically approved. Check product labels and avoid cross-contact during preparation."}]}]$recipes$::jsonb) LOOP
+    IF EXISTS (SELECT 1 FROM public.recipes WHERE name = r->>'name' OR id = r->>'id') THEN CONTINUE; END IF;
+    SELECT count(*) INTO missing FROM jsonb_array_elements(r->'ingredients') ingredient
+      WHERE NOT EXISTS(SELECT 1 FROM public.fnri_food_composition f WHERE f.fct_id = ingredient->>'fct_id');
+    IF missing > 0 THEN RAISE EXCEPTION 'Required FNRI ingredient missing for %', r->>'name'; END IF;
+    INSERT INTO public.recipes(id,name,type,difficulty,cook_time_min,servings,cost,kcal,protein_g,carbs_g,fats_g,diet_tags,goal_tags)
+      SELECT r->>'id',r->>'name',r->>'type','easy',(r->>'cookTime')::integer,1,0,
+        round(sum(f.energy_kcal * (ingredient->>'grams')::numeric / 100)),
+        round(sum(f.protein_g * (ingredient->>'grams')::numeric / 100),1),
+        round(sum(f.available_carbohydrate_g * (ingredient->>'grams')::numeric / 100),1),
+        round(sum(f.total_fat_g * (ingredient->>'grams')::numeric / 100),1),
+        ARRAY(SELECT jsonb_array_elements_text(r->'dietTags')), ARRAY['improve_health','maintain']::text[]
+      FROM jsonb_array_elements(r->'ingredients') ingredient JOIN public.fnri_food_composition f ON f.fct_id=ingredient->>'fct_id';
+    INSERT INTO public.recipe_ingredients(recipe_id,fct_id,name,grams,quantity,status,sort_order)
+      SELECT r->>'id',ingredient->>'fct_id',ingredient->>'name',(ingredient->>'grams')::numeric,ingredient->>'quantity','avail',ordinality::integer
+      FROM jsonb_array_elements(r->'ingredients') WITH ORDINALITY AS t(ingredient,ordinality);
+    INSERT INTO public.recipe_steps(recipe_id,title,description,step_order)
+      SELECT r->>'id',step->>'title',step->>'desc',ordinality::integer
+      FROM jsonb_array_elements(r->'steps') WITH ORDINALITY AS t(step,ordinality);
+    INSERT INTO public.recipe_steps(recipe_id,title,description,step_order)
+      VALUES(r->>'id','Nutrition and costing basis','Draft recipe awaiting nutritionist review. Nutrition is estimated from the listed FNRI raw ingredient inputs for one serving, not measured cooked output. Sodium is not included. Side dishes and unlisted additions are not counted.',99);
+  END LOOP;
+END $seed$;
+COMMIT;
+SELECT name,type,kcal,protein_g FROM public.recipes WHERE id LIKE 'rcp-snack-%' ORDER BY type DESC,name;

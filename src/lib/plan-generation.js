@@ -1,13 +1,26 @@
 import { recipeEligible } from './constraint-rules.js';
 import { isBudgetPriced } from './meal-budget.js';
+import { readMealReview, aiReviewBlocksMeal } from './meal-review.js';
+
+// One gate for every meal BLANE offers: saved dietary rules first, then any AI
+// review of this recipe that already said to avoid it for this profile.
+export function canPlanRecipe(recipe, profile, definitions, ready = true, review = readMealReview) {
+  return recipeEligible(recipe, profile, definitions, ready) && !aiReviewBlocksMeal(review(recipe, profile, []));
+}
+
+// A week that has slots but no meals was saved when nothing could be generated.
+export function isUnfilledPlan(plan) {
+  const slots = Object.values(plan || {}).flat();
+  return slots.length > 0 && slots.every(slot => !slot.mealId);
+}
 
 export function emptyMealPlan() {
   const periods = [['Breakfast', '7:00 AM'], ['Lunch', '12:00 PM'], ['Snack', '3:00 PM'], ['Dinner', '6:30 PM']];
   return Object.fromEntries(Array.from({ length: 7 }, (_, day) => [day, periods.map(([type, time]) => ({ type, time, mealId: null }))]));
 }
 
-export function generateMealPlan(recipes, profile, definitions, { ready = true, random = false, rng = Math.random, calorieTarget = null, dailyBudget = null, slotsByDay = null } = {}) {
-  const eligible = recipes.filter(recipe => recipeEligible(recipe, profile, definitions, ready));
+export function generateMealPlan(recipes, profile, definitions, { ready = true, random = false, rng = Math.random, calorieTarget = null, dailyBudget = null, slotsByDay = null, review = readMealReview } = {}) {
+  const eligible = recipes.filter(recipe => canPlanRecipe(recipe, profile, definitions, ready, review));
   if (!eligible.length) return {};
   const periods = [['Breakfast', '7:00 AM'], ['Lunch', '12:00 PM'], ['Snack', '3:00 PM'], ['Dinner', '6:30 PM']];
   const plan = Object.fromEntries(Array.from({ length: 7 }, (_, day) => [day, (slotsByDay?.[day] || periods.map(([type, time]) => ({ type, time }))).map(slot => {

@@ -13,7 +13,62 @@ const GROUPS = {
   seafood: ['fish', 'milkfish', 'bangus', 'tilapia', 'tuna', 'sardine', 'salmon', 'shrimp', 'prawn', 'crab', 'shellfish', 'clam', 'oyster', 'mussel', 'squid', 'anchovy', 'bagoong', 'patis', 'seafood'],
   egg: ['egg', 'eggs', 'mayonnaise', 'mayonnaise dressing'],
   dairy: ['milk', 'dairy', 'butter', 'cheese', 'cream', 'yogurt', 'yoghurt', 'whey', 'casein', 'margarine'],
+  'finned fish': ['fish', 'milkfish', 'bangus', 'tilapia', 'tuna', 'sardine', 'salmon', 'mackerel', 'cod', 'halibut', 'catfish', 'hito', 'galunggong', 'tulingan', 'tamban', 'tawilis', 'tuyo', 'tinapa', 'daing', 'dilis', 'anchovy', 'anchovies', 'bagoong', 'patis'],
+  'shellfish only': ['shellfish', 'shrimp', 'prawn', 'crab', 'lobster', 'clam', 'halaan', 'oyster', 'mussel', 'tahong', 'scallop', 'squid', 'pusit', 'octopus', 'alamang'],
+  'pork products': ['pork', 'bacon', 'ham', 'sausage', 'hotdog', 'longganisa', 'tocino', 'lard'],
 };
+// Stored rules often list specific products ("chicken breast", "standard bread").
+// These add the plain ingredient names so catalogue foods cannot slip past them.
+const BASE_TOKENS = [
+  [/\bfish allergy\b/, ['finned fish']],
+  [/\bshellfish allergy\b/, ['shellfish only']],
+  [/\bchicken\b.*\ballergy\b/, ['chicken', 'sausage', 'hotdog']],
+  [/\bbeef allergy\b/, ['beef', 'sausage', 'hotdog', 'dairy']],
+  [/\bwheat allergy\b|\bcoeliac\b|\bceliac\b|\bgluten\b/, ['wheat', 'bread', 'pandesal', 'cookies', 'polvoron', 'soy sauce', 'sausage', 'hotdog']],
+  [/\bpork cat syndrome\b/, ['pork products']],
+  [/\balpha gal\b/, ['pork products', 'beef', 'dairy']],
+  [/\bhalal/, ['pork products', 'gelatin']],
+  [/\bkosher\b/, ['pork products', 'shellfish only']],
+  [/\bibs\b|\blow fodmap\b|\blow fiber\b|\blow residue\b/, ['chickpea', 'garbanzo', 'pigeon pea', 'kadyos']],
+];
+// Medical rules are stored as general advice ("table salt", "fried foods") that
+// catalogue names rarely repeat. These are the matching catalogue foods, based on
+// general NIDDK, NHLBI and FDA diet guidance. They are screening rules, not
+// prescriptions, and need confirmation by a nutritionist-dietitian.
+const CURED = ['bacon', 'ham', 'sausage', 'hotdog', 'longganisa', 'tocino', 'corned beef', 'sweet cured', 'tapa'];
+const SALTY = [...CURED, 'salt', 'salted', 'seasoned', 'soy sauce', 'fish sauce', 'oyster sauce', 'oyster paste', 'patis', 'shrimp paste', 'bagoong', 'alamang', 'sardine', 'tomato sauce', 'tuyo', 'daing', 'tinapa'];
+const DEEP_FRIED = ['fried', 'fritter', 'banana chips'];
+const FATTY = [...DEEP_FRIED, 'bacon', 'sausage', 'hotdog', 'longganisa', 'corned beef', 'liver', 'gizzard', 'coconut milk', 'coconut cream', 'cocomilk', 'butter', 'margarine', 'polvoron', 'lard', 'chicharon', 'liempo'];
+const SUGARY = ['sugar', 'sweetn', 'sweetened', 'sweet cured', 'cake', 'suman', 'fritter', 'cookies', 'polvoron', 'puto', 'bibingka', 'candy', 'glutinous rice', 'pan de sal', 'pandesal'];
+const ACIDIC = ['tomato', 'calamansi', 'tamarind', 'vinegar', 'chili', 'chocolate', 'tablea', 'coffee'];
+const CONDITION_FOODS = [
+  [/\bhypertension\b|\blow sodium\b/, SALTY],
+  [/\bcardiac\b|\bhigh cholesterol\b/, FATTY],
+  [/\bdiabet/, SUGARY],
+  [/\bgerd\b|\bacid reflux\b/, [...ACIDIC, ...DEEP_FRIED, 'bacon', 'sausage', 'hotdog', 'corned beef', 'peanut', 'coconut milk', 'coconut cream', 'cocomilk']],
+  [/\bkidney stones\b/, [...SALTY, 'peanut', 'taro', 'tablea', 'wheat bran']],
+  [/\bgout\b/, [...CURED, 'beef', 'pork', 'liver', 'gizzard', 'duck', 'quail', 'pugo']],
+  [/\bhistamine\b/, [...CURED, 'soy sauce', 'fish sauce', 'patis', 'shrimp paste', 'bagoong', 'alamang', 'vinegar', 'sardine']],
+  [/\btyramine\b/, [...CURED, 'soy sauce', 'fish sauce', 'patis', 'shrimp paste', 'bagoong', 'alamang']],
+  [/\bbland\b/, [...ACIDIC, ...DEEP_FRIED]],
+  [/\blow fiber\b|\blow residue\b/, ['peanut', 'corn fried', 'sweet potato']],
+  [/\bibs\b|\blow fodmap\b/, ['saba', 'banana chips', 'mango']],
+];
+// Ready-made foods whose ingredients are not itemised in the catalogue. They stay
+// hidden from anyone avoiding a component that common versions may contain.
+const PREPARED_FOODS = [
+  [/polvoron|3[ -]?in[ -]?1|three in one/i, ['milk']],
+  [/bibingka|\bputo\b|cassava cake/i, ['milk', 'egg', 'wheat']],
+  [/pan ?de ?sal/i, ['milk', 'egg']],
+  [/\bturon\b|, wrapped\b/i, ['wheat', 'egg']],
+  [/hotdog|sausage/i, ['milk', 'soy sauce']],
+  [/oyster (sauce|paste)/i, ['wheat', 'soy sauce']],
+  [/cooking oil/i, ['vegetable oil']],
+];
+export function conditionFoods(key, definition) {
+  const label = normalized(`${key} ${definition.label}`);
+  return [...new Set(CONDITION_FOODS.flatMap(([pattern, foods]) => pattern.test(label) ? foods : []))];
+}
 function words(name, token) {
   const text = ` ${normalized(name)} `;
   const parts = normalized(token).split(' '), last = parts.pop();
@@ -24,11 +79,11 @@ function words(name, token) {
   return [...forms].some(word => text.includes(` ${[...parts, word].join(' ')} `));
 }
 function ingredientText(value) {
-  return normalized(value).replace(/\brice well milled\b/g, 'white rice').replace(/\beggs? (chicken|duck|quail)\b/g, 'egg').replace(/\b(coconut|soy|soya|oat|almond|rice) (milk|cream)\b/g, '$1 beverage').replace(/\bpeanut butter\b/g, 'peanut spread').replace(/\boyster mushroom\b/g, 'mushroom');
+  return normalized(value).replace(/\brice well milled\b/g, 'white rice').replace(/\beggs? (chicken|duck|quail)\b/g, 'egg').replace(/\b(chicken|duck|quail) eggs?\b/g, 'egg').replace(/\b(coconut|soy|soya|oat|almond|rice) (milk|cream)\b/g, '$1 beverage').replace(/\bpeanut butter\b/g, 'peanut spread').replace(/\boyster mushroom\b/g, 'mushroom');
 }
 export function ingredientMatches(name, blocked) {
-  const token = normalized(blocked), text = ingredientText(name);
-  const group = /^(meat|meats|poultry)$/.test(token) ? 'meat' : /^(seafood|fish|shellfish)$/.test(token) ? 'seafood' : /^(egg|eggs)$/.test(token) ? 'egg' : /^(dairy|milk|dairy products|milk products)$/.test(token) ? 'dairy' : null;
+  const token = normalized(blocked).replace(/^coconut (milk|cream)$/, 'coconut beverage'), text = ingredientText(name);
+  const group = GROUPS[token] && token.includes(' ') ? token : /^(meat|meats|poultry)$/.test(token) ? 'meat' : /^(seafood|fish|shellfish)$/.test(token) ? 'seafood' : /^(egg|eggs)$/.test(token) ? 'egg' : /^(dairy|milk|dairy products|milk products)$/.test(token) ? 'dairy' : null;
   return group ? GROUPS[group].some(t => words(text, t)) : words(text, token);
 }
 export function constraintTokens(key, definition) {
@@ -38,6 +93,7 @@ export function constraintTokens(key, definition) {
   else if (/\bvegetarian\b/.test(label)) tokens.push('meat', 'seafood');
   if (/dairy free|milk allergy|dairy allergy|lactose/.test(label)) tokens.push('dairy');
   if (/egg allergy|allergy egg/.test(label)) tokens.push('egg');
+  for (const [pattern, extra] of BASE_TOKENS) if (pattern.test(label)) tokens.push(...extra);
   // Catalogue names cannot establish gluten-free certification for oats.
   if (/celiac|coeliac/.test(label)) tokens.push('oats');
   if (/five pungent roots/.test(label)) tokens.push('meat', 'seafood', 'garlic', 'onion', 'leek', 'chive', 'scallion');
@@ -73,7 +129,8 @@ export function recipeViolations(recipe, active, filterOn = true, definitions = 
     };
     const reviewTags = [...asList(recipe.diet_tags), ...asList(recipe.diet)];
     const review = clinicalReviewRequirements([key])[0];
-    if (reviewTags.includes('clinical_review_required') && review) {
+    // Fail closed: a missing review tag is not evidence that a recipe was reviewed.
+    if (review && !reviewTags.includes(clinicalApprovalTag(key))) {
       add('Qualified recipe review pending', review.reason);
     }
     const ingredients = recipe.ingredients || [];
@@ -82,13 +139,23 @@ export function recipeViolations(recipe, active, filterOn = true, definitions = 
     // Titles and preparation steps can expose components absent from catalogue names.
     components.push(recipe.name || '', ...(recipe.steps || []).map(s => `${s.title || ''} ${s.desc || s.description || ''}`));
     for (const name of components) if (tokens.some(t => ingredientMatches(name, t))) add(name);
-    if (/polvoron|3[ -]?in[ -]?1|three in one/i.test(components.join(' ')) && tokens.some(t => ingredientMatches('milk', t))) add('Prepared-food composition needs review', 'This prepared food may include milk. Verify its component ingredients before selecting it.');
+    // Dish names and ingredients only: steps may say "no salt" or describe stir-frying.
+    const foods = conditionFoods(key, def);
+    if (foods.length) for (const name of [recipe.name || '', ...components.slice(0, ingredients.length)]) if (foods.some(t => ingredientMatches(name, t))) add(name);
+    if (foods.includes('salted') && components.some(name => /\b(?:in|with) salted water\b|\bseason with salt\b/i.test(name))) add('Salt added while cooking');
+    for (const [pattern, parts] of PREPARED_FOODS) {
+      const part = parts.find(item => tokens.some(t => ingredientMatches(item, t)));
+      if (part && pattern.test(components.slice(0, ingredients.length).concat(recipe.name || '').join(', '))) add('Prepared-food composition needs review', `This prepared food may include ${part === 'soy sauce' ? 'soy' : part}. Verify its component ingredients before selecting it.`);
+    }
     for (const [macro, flag, threshold] of [['carbs','warnHighCarb','carbThreshold'],['fats','warnHighFat','fatThreshold'],['protein','warnHighProtein','proteinThreshold']]) {
       if (def[flag] && Number.isFinite(Number(def[threshold])) && Number(recipe[macro]) > Number(def[threshold])) add(`Total ${macro} (${recipe[macro]} g)`, `Exceeds the configured ${def[threshold]} g ${macro} threshold.`);
     }
   }
   return violations;
 }
+// Add this diet tag to a recipe only after a qualified professional has reviewed
+// it for the named condition and that review is on record.
+export const clinicalApprovalTag = key => `clinical_reviewed:${key}`;
 const CLINICAL_REVIEW_REQUIREMENTS = {
   phenylketonuria_pku: {
     label: 'PKU',

@@ -63,7 +63,7 @@ function PriceProvider({ children }) {
         if (dbReferences && !reuseReferences)
           referenceDataRef.current = { data: dbReferences, checkedAt: Date.now() };
         const dbRecords = dbReferences
-          ? [...dbReferences.daSnapshot.records, ...dbReferences.retailSnapshot.records]
+          ? [...dbReferences.daSnapshot.records, ...dbReferences.retailSnapshot.records, ...dbReferences.reviewedPrices]
           : null;
         const warnings = [
           reference.status === 'fulfilled'

@@ -120,7 +120,7 @@ ul {
 
 .navbar {
   position: fixed;
-  top: 0;
+  top: var(--offline-notice-height, 0px);
   left: 0;
   right: 0;
   z-index: 100;

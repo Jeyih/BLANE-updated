@@ -3,6 +3,7 @@ import React from 'react';
 import { createContext, useContext, useEffect, useState } from 'react';
 import { supabase } from '../lib/supabase';
 import { clearOfflineAccount } from '../lib/offline-data.js';
+import { PRIVACY_NOTICE_VERSION } from '../components/PrivacyConsent';
 import { readSavedSession } from '../lib/offline-session.js';
 const savedOfflineSession = () => readSavedSession(import.meta.env.VITE_SUPABASE_URL);
 const AuthContext = createContext(null);
@@ -39,7 +40,7 @@ function AuthProvider({ children }) {
     const { data, error } = await supabase.auth.signUp({
       email,
       password,
-      options: { data: { full_name: fullName } },
+      options: { data: { full_name: fullName, privacy_consent_at: new Date().toISOString(), privacy_notice_version: PRIVACY_NOTICE_VERSION } },
     });
     if (error) throw error;
     if (data.user && data.user.identities && data.user.identities.length === 0) {

@@ -1,14 +1,17 @@
 import React from 'react';
-import { PGH_RECIPE_SOURCE as source, PGH_RECIPE_REFERENCES as recipes } from '../data/pgh-recipe-references.js';
+import { PGH_RECIPE_SOURCE as source, PGH_RECIPE_REFERENCES } from '../data/pgh-recipe-references.js';
+import { safeRecipeReferences } from '../lib/recipe-references.js';
 import '../styles/recipe-references.css';
 
-export default function PublishedRecipeReferences() {
+export default function PublishedRecipeReferences({ active = [], definitions = {} }) {
+  const recipes = safeRecipeReferences(PGH_RECIPE_REFERENCES, active, definitions);
+  if (!recipes.length) return null;
   return <details className="recipe-references">
-    <summary>Low-protein recipe references <span>{recipes.length} published recipes</span></summary>
+    <summary>Low-protein recipe references <span>{recipes.length} published {recipes.length === 1 ? 'recipe' : 'recipes'}</span></summary>
     <div className="recipe-references-content">
       <h2>Recipes from the NSRC / PGH recipe book</h2>
       <p>Published references for review. These small servings are not complete meals and are not added to automatic meal plans.</p>
-      <p>Combined-condition approval is pending. The book does not provide phenylalanine, renal-mineral values or tested texture levels for these recipes. Ingredients have not been cleared against your saved profile.</p>
+      <p>Combined-condition approval is pending. The book does not provide phenylalanine, renal-mineral values or tested texture levels for these recipes. References that conflict with your saved profile are hidden. Check product labels before cooking.</p>
       <a href={source.url} target="_blank" rel="noopener noreferrer">Open the original recipe book</a>
       <p className="recipe-reference-credit">{source.publisher}</p>
       <div className="recipe-reference-grid">

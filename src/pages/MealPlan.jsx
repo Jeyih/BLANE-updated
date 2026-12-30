@@ -1,5 +1,5 @@
 import GroceryItems from '../components/GroceryItems';
-import { singleDishRecipeRows, singleDishIngredientRows } from '../lib/single-dish-catalogue.js';
+import { singleDishRecipeRows, singleDishIngredientRows, singleDishStepRows } from '../lib/single-dish-catalogue.js';
 import { COMPLETED_MEALS_KEY, getMealCompletionKey, readCompletionRecords, migrateWeekCompletions } from '../lib/meal-completion.js';
 import { philippineClock, weekStartKey, slotOptimizationKey } from '../lib/meal-calendar.js';
 import { WEEK_PLANS_KEY, SLOT_OPTIMIZATIONS_KEY, normalizeWeek, newSlotId, readWeekPlan, writeWeekPlan, readSlotOptimizations } from '../lib/week-plans.js';
@@ -8,9 +8,9 @@ import useMealClock from '../hooks/useMealClock';
 import { assessPlanDay } from '../lib/plan-assessment.js';
 import { assignBudgetRecipe } from '../lib/budget-meal-selection.js';
 import { createRecipeOrder, groupMealChoices, mealChoicePriceText } from '../lib/meal-choice-groups.js';
-import { generateMealPlan, emptyMealPlan } from '../lib/plan-generation.js';
+import { generateMealPlan, emptyMealPlan, canPlanRecipe, isUnfilledPlan } from '../lib/plan-generation.js';
 import { appliedMeal } from '../lib/portions.js';
-import { localMealStorage as localStorage, sessionMealStorage as sessionStorage, readStoredJson } from '../lib/account-storage.js';
+import { subscribeAccountStorage, localMealStorage as localStorage, sessionMealStorage as sessionStorage, readStoredJson } from '../lib/account-storage.js';
 import React from 'react';
 import { Fragment, useEffect, useMemo, useRef, useState } from 'react';
 import { Link } from 'react-router-dom';
@@ -21,7 +21,7 @@ import ProfileRequired from '../components/ProfileRequired';
 import { isProfileComplete, personalizedCalorieTarget } from '../lib/profile-readiness';
 import MealPlanTour from '../components/MealPlanTour';
 import WhyButton from '../components/WhyButton';
-import { mealReviewKey, readMealReview, aiReviewBlocksMeal } from '../lib/meal-review';
+import { MEAL_REVIEWS_KEY, mealReviewKey, readMealReview, aiReviewBlocksMeal } from '../lib/meal-review';
 import PortionOptimizerPanel, { OptimizeButton } from '../components/PortionOptimizerPanel';
 import { scoreRecipe } from '../lib/seasonal';
 import { SeasonBadge, IngSeasonTag, SeasonalAltBanner } from '../components/SeasonalBadges';
@@ -30,7 +30,6 @@ import {
   getActiveConstraints,
   getUnmatchedConstraints,
   checkRecipeViolations,
-  canSelectRecipe,
 } from '../lib/constraints';
 import {
   applyDynamicRecipePrices,
@@ -220,6 +219,13 @@ function MealPlan() {
         status: ing.status || 'avail',
       });
     });
+    // Steps can name components missing from ingredient rows, such as powdered milk.
+    const { data: stepData, error: stepError } = await supabase.from('recipe_steps').select('*').order('step_order');
+    if (stepError) console.error('Failed to load recipe steps:', stepError.message);
+    const stepsByRecipe = {};
+    singleDishStepRows(stepData || []).forEach((step) => {
+      (stepsByRecipe[step.recipe_id] ||= []).push({ title: step.title, desc: step.description });
+    });
     const formatted = singleDishRecipeRows(recipesData).map((r) => {
       const servings = Number(r.servings) || 1;
       const recipeIngredients = (ingByRecipe[r.id] || []).map((ing) => {
@@ -252,7 +258,9 @@ function MealPlan() {
         protein: r.protein_g || 0,
         carbs: r.carbs_g || 0,
         fats: r.fats_g || 0,
-        ingredients: recipeIngredients,
+        // Without steps a recipe cannot be fully checked, so treat it as incomplete.
+        ingredients: stepError ? [] : recipeIngredients,
+        steps: stepsByRecipe[r.id] || [],
       };
     });
     setRecipes(formatted);
@@ -277,10 +285,28 @@ function MealPlan() {
     if (!id) return null;
     return recipes.find((m) => m.id === id || String(m.id) === String(id)) || null;
   }
-  const eligibleRecipes = recipes.filter(r => canSelectRecipe(r, profile, constraintDefinitions, constraintsReady));
+  // Saved meals that now conflict stay in the plan but are hidden until replaced.
+  const hiddenMealIds = useMemo(() => {
+    const active = profile ? getActiveConstraints(profile, constraintDefinitions) : [];
+    return new Set(recipes.filter(r => checkRecipeViolations(r, active, true, constraintDefinitions).length).map(r => String(r.id)));
+  }, [recipes, profile, constraintDefinitions]);
+  const isHiddenMeal = (id) => hiddenMealIds.has(String(id));
+  const getVisibleMeal = (id) => (isHiddenMeal(id) ? null : getMeal(id));
+  const [reviewRevision, setReviewRevision] = useState(0);
+  useEffect(() => subscribeAccountStorage(event => {
+    if (event.key === MEAL_REVIEWS_KEY) setReviewRevision(value => value + 1);
+  }), []);
+  const eligibleRecipes = useMemo(
+    () => recipes.filter(r => canPlanRecipe(r, profile, constraintDefinitions, constraintsReady)),
+    [recipes, profile, constraintDefinitions, constraintsReady, reviewRevision],
+  );
   useEffect(() => {
-    if (!profile || !constraintsReady || loadingRecipes || Object.keys(daySlots).length) return;
-    const generated = isProfileComplete(profile) ? generateMealPlan(recipes, profile, constraintDefinitions, { ready: constraintsReady, calorieTarget: getCalorieGoal(profile), dailyBudget: planBudget }) : {};
+    if (!profile || !constraintsReady || loadingRecipes) return;
+    const unfilled = isUnfilledPlan(daySlots);
+    if (Object.keys(daySlots).length && !unfilled) return;
+    const generated = isProfileComplete(profile) ? generateMealPlan(recipes, profile, constraintDefinitions, { ready: constraintsReady, calorieTarget: getCalorieGoal(profile), dailyBudget: planBudget, slotsByDay: unfilled ? daySlots : null }) : {};
+    // Keep an unfilled week as it is when there is still nothing suitable to add.
+    if (unfilled && (!Object.keys(generated).length || isUnfilledPlan(generated))) return;
     setDaySlots(Object.keys(generated).length ? generated : emptyMealPlan());
   }, [profile, constraintsReady, loadingRecipes, recipes, constraintDefinitions, selectedWeek, daySlots]);
   function regeneratePlan() {
@@ -322,7 +348,7 @@ function MealPlan() {
     weekEnd.getFullYear();
   const selectedDate = new Date(base);
   selectedDate.setDate(base.getDate() + ((selectedDayIndex + 6) % 7));
-  const getDisplayedMeal = (id, slot, day = selectedDayIndex) => appliedMeal(getMeal(id), appliedOptimizations[slotOptimizationKey(selectedWeek, day, slot)]);
+  const getDisplayedMeal = (id, slot, day = selectedDayIndex) => appliedMeal(getVisibleMeal(id), appliedOptimizations[slotOptimizationKey(selectedWeek, day, slot)]);
   function exportWeekPlan() {
     const dayNames = ['Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday', 'Sunday'];
     const lines = ['=== BLANE WEEKLY MEAL PLAN ===', `Week of ${weekLabel}`, '', 'Prices are estimates in Philippine pesos. Actual store totals may vary.', ''];
@@ -373,7 +399,7 @@ function MealPlan() {
       alert('Please select a meal type.');
       return;
     }
-    if (selectedRecipeForAdd && !canSelectRecipe(getMeal(selectedRecipeForAdd), profile, constraintDefinitions, constraintsReady)) { alert('This recipe cannot be checked against your dietary profile.'); return; }
+    if (selectedRecipeForAdd && !canPlanRecipe(getMeal(selectedRecipeForAdd), profile, constraintDefinitions, constraintsReady)) { alert('This recipe cannot be checked against your dietary profile.'); return; }
     let type = slotTypeChoice;
     let time = SLOT_PRESETS.find((p) => p.type === type)?.time || '12:00 PM';
     if (type === 'Custom') {
@@ -408,7 +434,7 @@ function MealPlan() {
       alert('Please select a recipe.');
       return;
     }
-    if (!canSelectRecipe(getMeal(swapChoice), profile, constraintDefinitions, constraintsReady)) { alert('This recipe conflicts with your profile or cannot be fully checked.'); return; }
+    if (!canPlanRecipe(getMeal(swapChoice), profile, constraintDefinitions, constraintsReady)) { alert('This recipe conflicts with your profile or cannot be fully checked.'); return; }
     setDaySlots((prev) => {
       const next = { ...prev };
       const arr = [...(next[selectedDayIndex] || [])];
@@ -430,7 +456,7 @@ function MealPlan() {
   }
   function useBudgetRecipe(recipeId) {
     const recipe = getMeal(recipeId);
-    if (!recipe || !canSelectRecipe(recipe, profile, constraintDefinitions, constraintsReady)) {
+    if (!recipe || !canPlanRecipe(recipe, profile, constraintDefinitions, constraintsReady)) {
       throw new Error('This recipe conflicts with your profile or cannot be fully checked.');
     }
     const result = assignBudgetRecipe(slots, recipe, newSlotId);
@@ -709,7 +735,9 @@ function MealPlan() {
                           }),
                         activeConstraints,
                         constraintDefinitions,
-                        getMeal,
+                        getMeal: getVisibleMeal,
+                        hiddenMeal: isHiddenMeal(slot.mealId),
+                        checksReady: constraintsReady,
                         totalMealsToday: slots.length,
                         groceryList,
                         openOptimizerId,
@@ -1237,7 +1265,7 @@ function PriceOptimizerPanel({ meals = [], profile, slots = [], onBudgetChange, 
         );
       }
       const isAllowed = (meal) =>
-        canSelectRecipe(meal, profile, definitions);
+        canPlanRecipe(meal, profile, definitions);
       const priceMeal = (meal) =>
         applyDynamicRecipePrices([meal], priceRecords, referenceData || {})[0];
       const validate = (meal) =>
@@ -1942,6 +1970,8 @@ function SlotCard({
   activeConstraints,
   constraintDefinitions,
   getMeal,
+  hiddenMeal = false,
+  checksReady = true,
   totalMealsToday,
   groceryList,
   openOptimizerId,
@@ -1995,7 +2025,10 @@ function SlotCard({
             },
           },
           React.createElement('span', { className: 'empty-slot-icon' }, '\u{1F37D}\uFE0F'),
-          React.createElement('span', null, 'No recipe assigned to this ', slot.type, ' slot.'),
+          React.createElement('span', { role: hiddenMeal ? 'status' : undefined },
+            !hiddenMeal ? `No recipe assigned to this ${slot.type} slot.`
+              : checksReady ? 'Your saved meal is hidden because it conflicts with your profile or cannot be fully checked. Choose another recipe.'
+              : 'Checking your saved meal against your profile…'),
           React.createElement(
             'button',
             {
